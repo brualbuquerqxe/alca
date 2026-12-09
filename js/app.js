@@ -357,7 +357,7 @@ function renderMapa(keep) {
         <button class="mapbtn" data-act="locate" aria-label="Mostrar minha posição">${icon('locate', 22)}</button>
       </div>
       <div class="maplegend" aria-hidden="true"><span><i style="background:var(--pin-pend)"></i>A fazer</span><span><i style="background:var(--pin-done)"></i>Visitado</span></div>
-      ${withCoords === 0 ? `<div class="mapmsg"><b>Nenhum lugar com localização ${scope === 'dia' ? 'neste dia' : 'ainda'}.</b><p class="status" style="margin-bottom:0">Abra uma parada e toque em "Localizar no mapa".</p></div>` : ''}
+      ${withCoords === 0 ? `<div class="mapmsg"><b>Nenhum lugar com localização ${scope === 'dia' ? 'neste dia' : 'ainda'}.</b><p class="status" style="margin-bottom:0">${state.items.some((i) => !hasCoords(i) && i.address) ? 'Suas paradas têm endereço, mas ainda não foram marcadas no mapa.' : 'Abra uma parada e toque em "Localizar no mapa".'}</p>${state.items.some((i) => !hasCoords(i) && i.address) ? `<button class="btn sm" data-act="locateall" style="margin-top:12px">Localizar todas as paradas</button>` : ''}</div>` : ''}
       ${
         nextUrl
           ? `<div class="mapnext"><a href="${esc(nextUrl)}" target="_blank" rel="noopener">${icon('nav', 24)}<span class="t"><small>Próxima parada, ${esc(when)}</small><b>${esc(next.title)}</b></span><span>Ir</span></a></div>`
@@ -484,6 +484,10 @@ async function renderAjustes() {
         <button class="btn ghost sm" data-act="template">${icon('download', 18)}Modelo de planilha</button>
       </div>
     </section>
+    <section class="sec"><h2>Mapa</h2>
+      <p class="hint">Marca no mapa as paradas que têm endereço e ainda não têm localização. Precisa de internet e leva cerca de 1 segundo por parada. Confira se os marcadores caíram nos lugares certos.</p>
+      <div class="btnrow"><button class="btn ghost sm" data-act="locateall">${icon('pin', 18)}Localizar todas as paradas</button></div>
+    </section>
     <section class="sec"><h2>Backup</h2>
       <p class="hint">Seus dados ficam só neste aparelho. Faça um backup de vez em quando e antes de limpar o navegador. O arquivo inclui os tickets. ${esc(usage)}</p>
       <div class="btnrow">
@@ -503,7 +507,7 @@ async function renderAjustes() {
       ${deferredInstall ? `<button class="btn sm" data-act="install">Instalar app</button>` : ''}
     </section>
     <section class="sec"><div style="display:flex;align-items:center;gap:12px;margin-bottom:6px">${logo(44)}<h2 style="margin:0">Alça</h2></div>
-      <p class="hint">Mapas © colaboradores do OpenStreetMap. Biblioteca de mapas Leaflet. Fonte Nunito. Ao tocar em "Localizar no mapa", o endereço digitado é enviado ao serviço de busca do OpenStreetMap. Nada mais sai do seu aparelho.</p>
+      <p class="hint">Mapas © colaboradores do OpenStreetMap. Biblioteca de mapas Leaflet. Fonte Nunito. Ao localizar paradas no mapa, os endereços são enviados ao serviço de busca do OpenStreetMap. Nada mais sai do seu aparelho.</p>
     </section>`;
 }
 
@@ -970,7 +974,82 @@ async function loadDemo() {
 // =====================================================================
 // Ações (cliques) e eventos
 // =====================================================================
+// Localiza em lote as paradas que têm endereço mas ainda não têm coordenadas.
+// O serviço gratuito do OpenStreetMap aceita 1 busca por segundo, então leva alguns minutos.
+async function locateAll() {
+  const todo = state.items.filter((i) => !hasCoords(i) && i.address && i.address.trim());
+  if (!todo.length) return toast('Todas as paradas com endereço já estão no mapa.');
+  const delay = window.__GEO_DELAY ?? 1100;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let stop = false;
+  let ok = 0;
+  let miss = 0;
+  let n = 0;
+  let aborted = false;
+  const dlg = openSheet(
+    'Localizar no mapa',
+    `<p id="la-txt" role="status"></p><div class="prog"><i id="la-bar"></i></div><p class="hint">Mantenha esta tela aberta e o aparelho com internet. Se parar, o que já foi localizado fica salvo e você continua depois.</p><div class="sheetacts"><button class="btn ghost grow" data-close>Parar</button></div>`,
+    { onClose: () => (stop = true) },
+  );
+  const txt = $('#la-txt', dlg);
+  const bar = $('#la-bar', dlg);
+  const paint = () => {
+    txt.textContent = `Localizadas ${ok} de ${todo.length}${miss ? `. Sem resultado: ${miss}` : ''}`;
+    bar.style.width = Math.round((n / todo.length) * 100) + '%';
+  };
+  const cache = new Map();
+  let fails = 0;
+  const look = async (q) => {
+    if (cache.has(q)) return cache.get(q);
+    let r = null;
+    for (let tries = 0; tries < 2; tries++) {
+      try {
+        r = await geocode(q);
+        fails = 0;
+        break;
+      } catch (e) {
+        if (/429/.test(String(e.message)) && tries === 0) await sleep(6000);
+        else {
+          fails++;
+          break;
+        }
+      }
+    }
+    cache.set(q, r);
+    await sleep(delay);
+    return r;
+  };
+  paint();
+  for (const it of todo) {
+    if (stop) break;
+    let r = await look(it.address.trim());
+    if (!r && !stop && fails === 0 && it.address.includes(',')) {
+      const city = it.address.split(',').pop().trim();
+      r = await look(`${it.title}, ${city}`);
+    }
+    n++;
+    if (r) {
+      it.lat = r.lat;
+      it.lng = r.lng;
+      await DB.put('items', it);
+      ok++;
+    } else miss++;
+    paint();
+    if (fails >= 3) {
+      aborted = true;
+      break;
+    }
+  }
+  const wasStopped = stop;
+  dlg.close();
+  render(true);
+  if (aborted) toast('A busca parou de responder. Confira a internet e toque de novo para continuar.');
+  else if (wasStopped) toast(`Parou em ${ok} localizadas. Toque de novo para continuar.`);
+  else toast(`${ok} localizadas${miss ? `, ${miss} sem resultado` : ''}`);
+}
+
 const ACTIONS = {
+  locateall: () => locateAll(),
   toggle: (t) => toggleDone(t.dataset.id).then(() => $$('dialog.sheet').forEach((d) => d.close())),
   edit: (t) => {
     $$('dialog.sheet').forEach((d) => d.close());

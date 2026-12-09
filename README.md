@@ -72,7 +72,7 @@ O botão de rota usa o **endereço digitado**; se não houver, usa as coordenada
 
 ## Atualizar o app
 
-Depois de editar qualquer arquivo e subir de novo no GitHub, aumente o número de `VERSION` no começo de `sw.js` (por exemplo `alca-v2`). Abra o app com internet e feche e abra de novo para a versão nova entrar.
+Depois de editar qualquer arquivo e subir de novo no GitHub, aumente o número de `VERSION` no começo de `sw.js` (por exemplo `alca-v4`). Abra o app com internet e feche e abra de novo para a versão nova entrar.
 
 ## Estrutura
 

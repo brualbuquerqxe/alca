@@ -359,3 +359,6 @@ dialog.sheet::backdrop { background: rgba(8, 16, 26, .6); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.prog { height: 8px; border-radius: 99px; background: var(--track); overflow: hidden; margin: 12px 0; }
+.prog i { display: block; height: 100%; width: 0; background: var(--brand); transition: width .3s; }

@@ -174,7 +174,8 @@ export function parseCSV(text, { baseCurrency = 'BRL' } = {}) {
       lng = null;
     }
     const typeCell = cell('type');
-    const type = guessType(typeCell) !== 'outro' ? guessType(typeCell) : guessType(title + ' ' + cell('notes'));
+    const explicit = { atracao: 'atracao', passeio: 'passeio', 'mercado natal': 'mercado-natal', refeicao: 'refeicao', transporte: 'transporte', hospedagem: 'hospedagem', outro: 'outro' }[norm(typeCell)];
+    const type = explicit || (guessType(typeCell) !== 'outro' ? guessType(typeCell) : guessType(title + ' ' + cell('notes')));
     const it = {
       id: uid(),
       type,

@@ -1,5 +1,5 @@
 // Service worker: guarda o app no celular (funciona sem internet) e os pedaços de mapa já vistos.
-const VERSION = 'alca-v1';
+const VERSION = 'alca-v3';
 const TILES = 'alca-tiles-v1';
 const MAX_TILES = 1500;
 
